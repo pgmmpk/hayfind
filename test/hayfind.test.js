@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { build, parseFields, open, basic, cu, mixed } from '../src/index.js';
+import { build, parseFields, open, basic, cu, mixed, snippet } from '../src/index.js';
 import { numeral } from '../src/lang/cu.js';
 
 const index = async (records, lang, opts = {}) => {
@@ -53,6 +53,11 @@ test('snippets show the original text', async () => {
     const ix = await index([{ title: 'Ps 50', text: 'Поми́лꙋй мѧ̀, бж҃е, по вели́цѣй ми́лости твое́й.' }], cu);
     const { hits } = await ix.search('помилуй мя боже');
     expect(hits[0].snippet).toBe('<mark>Поми́лꙋй</mark> <mark>мѧ̀</mark>, <mark>бж҃е</mark>, по вели́цѣй ми́лости твое́й.');
+});
+
+test('a cut snippet keeps the punctuation attached to its edge words', () => {
+    const text = 'one two three four five six seven [8] «Our Father», which art in heaven. And more words follow here today';
+    expect(snippet(text, [{ terms: ['our'] }], basic, { size: 7 }).html).toBe('… [8] «<mark>Our</mark> Father», which art in heaven. …');
 });
 
 test('Chinese: a run of characters is a phrase', async () => {

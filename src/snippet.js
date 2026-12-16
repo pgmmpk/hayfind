@@ -18,13 +18,14 @@ export function matches(folded, clauses) {
 }
 
 function render(text, spans, hit, from, to) {
-    let html = from > 0 ? '… ' : esc(text.slice(0, spans[0][0])), at = spans[from][0];
+    const attached = (i, edge) => text.slice(spans[i - 1][1], spans[i][0]).match(edge)[0].length; // «[ before a word, ».] after
+    let html = from > 0 ? '… ' : esc(text.slice(0, spans[0][0])), at = spans[from][0] - (from > 0 ? attached(from, /\S*$/) : 0);
     for (let i = from; i < to; i++) {
         const [s, e] = spans[i], word = esc(text.slice(s, e));
         html += esc(text.slice(at, s)) + (hit.has(i) ? `<mark>${word}</mark>` : word);
         at = e;
     }
-    return html + (to < spans.length ? ' …' : esc(text.slice(at)));
+    return to < spans.length ? html + esc(text.slice(at, at + attached(to, /^\S*/))) + ' …' : html + esc(text.slice(at));
 }
 
 export function highlight(text, clauses, lang) {
