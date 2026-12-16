@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hayfind</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 48rem; margin: 2rem auto; padding: 0 1rem; color-scheme: light dark; }
+  input { width: 100%; font: inherit; padding: .5rem .75rem; box-sizing: border-box; }
+  #status { color: GrayText; font-size: .9rem; margin: .5rem 0 1rem; }
+  article { margin: 0 0 1.25rem; }
+  h2 { font-size: 1rem; margin: 0; }
+  mark { background: color-mix(in srgb, Highlight 35%, transparent); color: inherit; }
+</style>
+</head>
+<body>
+<input id="q" type="search" placeholder="Search…" autofocus>
+<p id="status"></p>
+<div id="results"></div>
+<script type="module">
+import { open } from '../src/search.js';
+
+const $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+const index = await open(new URL(params.get('index') ?? 'index/', location.href));
+$('status').textContent = `${index.meta.count} documents`;
+
+const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+let latest = 0;
+async function run() {
+    const query = $('q').value, ticket = ++latest, started = performance.now();
+    history.replaceState(null, '', '?' + new URLSearchParams({ ...Object.fromEntries(params), q: query }));
+    const { total, hits } = await index.search(query, { prefixLast: true });
+    if (ticket !== latest) return;
+    $('status').textContent = query.trim() ? `${total} found, ${Math.round(performance.now() - started)} ms` : `${index.meta.count} documents`;
+    $('results').innerHTML = hits.map(({ doc, snippet }) => `<article>
+      <h2>${doc.url ? `<a href="${esc(doc.url)}">${esc(doc.title ?? doc.url)}</a>` : esc(doc.title ?? doc.id ?? '')}</h2>
+      <div>${snippet}</div></article>`).join('');
+}
+$('q').addEventListener('input', run);
+if (params.get('q')) { $('q').value = params.get('q'); run(); }
+</script>
+</body>
+</html>

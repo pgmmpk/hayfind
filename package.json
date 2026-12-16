@@ -1,0 +1,15 @@
+{
+  "name": "hayfind",
+  "version": "0.1.0",
+  "description": "Full-text search for static websites: phrase search, original-text snippets, any language",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "hayfind": "cli.js" },
+  "exports": {
+    ".": "./src/index.js",
+    "./lang/*": "./src/lang/*.js"
+  },
+  "files": ["cli.js", "src"],
+  "scripts": { "test": "bun test" },
+  "repository": { "type": "git", "url": "git+https://github.com/pgmmpk/hayfind.git" }
+}
