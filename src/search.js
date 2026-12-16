@@ -2,7 +2,7 @@ import { parse } from './query.js';
 import { snippet, highlight } from './snippet.js';
 import { fileOf } from './build.js';
 
-const LANGS = { basic: () => import('./lang/basic.js'), cu: () => import('./lang/cu.js') };
+const LANGS = { basic: () => import('./lang/basic.js'), cu: () => import('./lang/cu.js'), mixed: () => import('./lang/mixed.js') };
 const undelta = ds => { let x = 0; return ds.map(d => x += d); };
 
 export async function open(base, { lang, load } = {}) {
@@ -69,24 +69,30 @@ export async function open(base, { lang, load } = {}) {
         return (await get(`d/${n}.json`))[id - meta.chunks[n]];
     }
 
-    async function search(query, { limit = 10, offset = 0, prefixLast = false, snippetSize = 30, snippetFields } = {}) {
+    const groupOf = id => meta.groups?.find(g => id >= g.from && id < g.to)?.name;
+
+    async function search(query, { limit = 10, offset = 0, prefixLast = false, snippetSize = 30, snippetFields, groups, prefer = [] } = {}) {
         const clauses = parse(query, lang, { prefixLast });
         const wanted = clauses.filter(c => !c.not), unwanted = clauses.filter(c => c.not);
-        if (!wanted.length) return { total: 0, hits: [], clauses };
+        if (!wanted.length) return { total: 0, hits: [], clauses, counts: {} };
         const [first, ...others] = await Promise.all(wanted.map(matching));
         const excluded = await Promise.all(unwanted.map(matching));
-        const ranked = [...first]
+        const matched = [...first]
             .filter(([id]) => others.every(m => m.has(id)) && !excluded.some(m => m.has(id)))
-            .map(([id, s]) => [id, others.reduce((a, m) => a + m.get(id), s)])
-            .sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+            .map(([id, s]) => [id, others.reduce((a, m) => a + m.get(id), s), groupOf(id)]);
+        const counts = {};
+        for (const [, , g] of matched) counts[g] = (counts[g] ?? 0) + 1;
+        const rank = g => { const i = prefer.indexOf(g); return i < 0 ? prefer.length : i; };
+        const ranked = matched.filter(([, , g]) => !groups || groups.includes(g))
+            .sort((a, b) => rank(a[2]) - rank(b[2]) || b[1] - a[1] || a[0] - b[0]);
         const fields = meta.fields.filter(f => !snippetFields || snippetFields.includes(f.name));
-        const hits = await Promise.all(ranked.slice(offset, offset + limit).map(async ([id, score]) => {
+        const hits = await Promise.all(ranked.slice(offset, offset + limit).map(async ([id, score, group]) => {
             const d = await doc(id);
             const best = fields.map(f => ({ field: f.name, ...snippet(String(d[f.name] ?? ''), clauses, lang, { size: snippetSize }) }))
                 .reduce((a, b) => b.score > a.score ? b : a);
-            return { id, score, doc: d, snippet: best.html, field: best.field };
+            return { id, score, group, doc: d, snippet: best.html, field: best.field };
         }));
-        return { total: ranked.length, hits, clauses };
+        return { total: ranked.length, hits, clauses, counts };
     }
 
     return { meta, lang, search, doc, parse: q => parse(q, lang), highlight: (text, clauses) => highlight(text, clauses, lang) };

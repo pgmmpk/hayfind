@@ -13,8 +13,11 @@ const prefixOf = (term, len) => [...term].slice(0, len).join('');
 const lengthOf = term => [...term].length;
 const deltas = xs => xs.map((x, i) => i ? x - xs[i - 1] : x);
 
-export function build(records, { lang, fields, shardBytes = 64_000, docBytes = 16_000 }) {
-    const docs = [...records], docLengths = [], occurrences = new Map(); // term → Map(doc → {tf, positions})
+export function build(records, { lang, fields, group, store, shardBytes = 64_000, docBytes = 16_000 }) {
+    let docs = [...records];
+    const groups = group ? [...Map.groupBy(docs, group)].map(([name, members]) => ({ name, members })) : [];
+    if (group) docs = groups.flatMap(g => g.members); // each group is one range of ids: filtering is a range check
+    const docLengths = [], occurrences = new Map(); // term → Map(doc → {tf, positions})
     docs.forEach((record, doc) => {
         let position = 0, docLength = 0;
         for (const { name, weight } of fields) {
@@ -64,8 +67,9 @@ export function build(records, { lang, fields, shardBytes = 64_000, docBytes = 1
     const chunks = [];
     let chunk = [], chunkSize = 0;
     const flush = () => { files[`d/${chunks.length - 1}.json`] = `[${chunk.join(',')}]`; };
+    const stored = store ? doc => Object.fromEntries(store.filter(f => f in doc).map(f => [f, doc[f]])) : doc => doc;
     docs.forEach((doc, id) => {
-        const text = JSON.stringify(doc);
+        const text = JSON.stringify(stored(doc));
         if (!chunks.length || chunkSize + text.length > docBytes) {
             if (chunks.length) flush();
             chunks.push(id); chunk = []; chunkSize = 0;
@@ -74,6 +78,8 @@ export function build(records, { lang, fields, shardBytes = 64_000, docBytes = 1
     });
     if (chunks.length) flush();
 
-    files['meta.json'] = JSON.stringify({ hayfind: 1, lang: lang.name, fields, count: docs.length, keys: keys.sort(), chunks });
+    let from = 0;
+    const ranges = groups.map(({ name, members }) => ({ name, from, to: from += members.length }));
+    files['meta.json'] = JSON.stringify({ hayfind: 1, lang: lang.name, fields, count: docs.length, keys: keys.sort(), chunks, groups: ranges });
     return files;
 }

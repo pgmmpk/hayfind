@@ -1,5 +1,5 @@
 import { test, expect } from 'bun:test';
-import { build, parseFields, open, basic, cu } from '../src/index.js';
+import { build, parseFields, open, basic, cu, mixed } from '../src/index.js';
 import { numeral } from '../src/lang/cu.js';
 
 const index = async (records, lang, opts = {}) => {
@@ -59,6 +59,7 @@ test('Chinese: a run of characters is a phrase', async () => {
     const ix = await index([{ text: '上帝是爱' }, { text: '爱上帝' }, { text: '帝上' }], basic);
     expect((await ix.search('上帝')).total).toBe(2);
     expect((await ix.search('帝上')).total).toBe(1);
+    expect((await ix.search('上帝是', { prefixLast: true })).total).toBe(1);
 });
 
 test('small shards split and still find everything', async () => {
@@ -80,4 +81,22 @@ test('search as you type', async () => {
     expect(await total('"a lazy d')).toBe(1); // one letter: ignored until the next
     expect(await total('"a lazy do')).toBe(0);
     expect(await total('lazy ')).toBe(2);
+    expect(await total('lazy d')).toBe(2);
+});
+
+test('groups: ranges, counts, filter, preferred first', async () => {
+    const recs = [{ text: 'fox', g: 'en' }, { text: 'лиса fox', g: 'ru' }, { text: 'fox fox', g: 'en' }, { text: 'fox', g: 'ru' }];
+    const ix = await index(recs, basic, { group: r => r.g, store: ['text'] });
+    expect(ix.meta.groups).toEqual([{ name: 'en', from: 0, to: 2 }, { name: 'ru', from: 2, to: 4 }]);
+    const all = await ix.search('fox', { prefer: ['ru'] });
+    expect(all.counts).toEqual({ en: 2, ru: 2 });
+    expect(all.hits.map(h => h.group)).toEqual(['ru', 'ru', 'en', 'en']);
+    expect(all.hits[0].doc).toEqual({ text: expect.any(String) }); // only stored fields
+    const ru = await ix.search('fox', { groups: ['ru'] });
+    expect([ru.total, ru.counts.en]).toEqual([2, 2]);
+});
+
+test('mixed languages: folding by script', async () => {
+    const ix = await index([{ text: 'Ѻ҆́ч҃е на́шъ' }, { text: 'Πάτερ ἡμῶν' }, { text: 'Notre Père' }, { text: '天父' }], mixed);
+    for (const q of ['отче наш', 'πατερ', 'pere', '天父']) expect((await ix.search(q)).total).toBe(1);
 });
